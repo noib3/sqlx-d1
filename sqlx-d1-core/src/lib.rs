@@ -5,6 +5,7 @@ pub mod batch;
 mod column;
 mod connection;
 mod error;
+mod pipeline;
 mod query_result;
 mod row;
 mod statement;
@@ -17,6 +18,7 @@ type ResultFuture<'a, T> =
     std::pin::Pin<Box<dyn Future<Output = Result<T, sqlx_core::Error>> + Send + 'a>>;
 
 pub use connection::{D1ConnectOptions, D1Connection};
+pub use pipeline::Pipeline;
 
 #[derive(Debug)]
 pub struct D1;

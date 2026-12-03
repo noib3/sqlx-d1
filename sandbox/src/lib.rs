@@ -245,6 +245,57 @@ async fn main(
                 worker::Response::from_json(&(before, after, error))
             }
         })
+        .get_async("/pipeline/names", |_req, _ctx| {
+            let pipeline = sqlx_d1::Pipeline::new(conn.clone());
+            async move {
+                let (names, count) = pipeline
+                    .drive(futures_util::future::join(
+                        sqlx_d1::query_scalar!("SELECT name FROM users ORDER BY id")
+                            .fetch_all(&pipeline),
+                        sqlx_d1::query_scalar!("SELECT COUNT(*) FROM users").fetch_one(&pipeline),
+                    ))
+                    .await;
+
+                let names = names.map_err(|e| worker::Error::RustError(e.to_string()))?;
+                let count = count.map_err(|e| worker::Error::RustError(e.to_string()))?;
+
+                worker::Response::from_json(&(names, count))
+            }
+        })
+        .post_async("/pipeline/failures", |_req, _ctx| {
+            let pipeline = sqlx_d1::Pipeline::new(conn.clone());
+            async move {
+                let count =
+                    || sqlx_d1::query_scalar!("SELECT COUNT(*) FROM users").fetch_one(&pipeline);
+
+                let (with_select, with_insert) = pipeline
+                    .drive(async {
+                        let with_select = futures_util::future::join(
+                            count(),
+                            sqlx_d1::query_scalar::<i64>("SELECT abs(-9223372036854775808)")
+                                .fetch_one(&pipeline),
+                        )
+                        .await;
+
+                        let with_insert = futures_util::future::join(
+                            count(),
+                            sqlx_d1::query("INSERT INTO users (name) VALUES (NULL)")
+                                .execute(&pipeline),
+                        )
+                        .await;
+
+                        (with_select, with_insert)
+                    })
+                    .await;
+
+                worker::Response::from_json(&[
+                    with_select.0.err().map(|e| e.to_string()),
+                    with_select.1.err().map(|e| e.to_string()),
+                    with_insert.0.err().map(|e| e.to_string()),
+                    with_insert.1.err().map(|e| e.to_string()),
+                ])
+            }
+        })
         .run(req, env)
         .await
 }

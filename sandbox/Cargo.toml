@@ -12,6 +12,7 @@ opt-level = "s"
 [dependencies]
 sqlx-d1 = { path = "../sqlx-d1", features = ["macros", "uuid"] }
 console_error_panic_hook = "0.1"
+futures-util = { version = "0.3", default-features = false }
 thiserror = "2.0"
 worker = { version = "0.9" }
 serde = { version = "1.0", features = ["derive"] }

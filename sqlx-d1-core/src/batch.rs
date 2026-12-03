@@ -208,8 +208,7 @@ impl<'q, T> Batch<'q, T> {
     /// Fails with the error of the first statement whose arguments couldn't be
     /// encoded.
     #[allow(clippy::type_complexity)]
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    fn into_parts(
+    pub(crate) fn into_parts(
         self,
     ) -> Result<(Vec<(&'q str, Option<D1Arguments>)>, Decode<'q, T>), BoxDynError> {
         let statements = self
@@ -254,6 +253,11 @@ impl crate::D1Connection {
                 let mut results = if statements.is_empty() {
                     Results::new()
                 } else {
+                    let statements = statements
+                        .into_iter()
+                        .map(|(sql, arguments)| prepare(&d1, sql, arguments))
+                        .collect::<Result<Vec<_>, _>>()?;
+
                     run(&d1, statements).await?
                 };
 
@@ -263,28 +267,38 @@ impl crate::D1Connection {
     }
 }
 
+/// Returns the statement running `sql` with `arguments`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn prepare(
+    d1: &worker_sys::D1Database,
+    sql: &str,
+    arguments: Option<D1Arguments>,
+) -> Result<worker_sys::D1PreparedStatement, sqlx_core::Error> {
+    use crate::error::D1Error;
+
+    let mut statement = d1.prepare(sql).map_err(D1Error::from)?;
+
+    if let Some(arguments) = arguments {
+        statement = statement
+            .bind(arguments.as_ref().iter().collect())
+            .map_err(|e| sqlx_core::Error::Encode(Box::new(D1Error::from(e))))?;
+    }
+
+    Ok(statement)
+}
+
 /// Runs the statements with D1's `batch()`, and returns their results.
 #[cfg(target_arch = "wasm32")]
-async fn run(
+pub(crate) async fn run(
     d1: &worker_sys::D1Database,
-    statements: Vec<(&str, Option<D1Arguments>)>,
+    statements: Vec<worker_sys::D1PreparedStatement>,
 ) -> Result<Results, sqlx_core::Error> {
     use crate::error::D1Error;
     use worker::js_sys::{Array, Reflect};
     use worker::wasm_bindgen::{JsCast, JsValue};
     use worker::wasm_bindgen_futures::JsFuture;
 
-    let prepared = Array::new();
-
-    for (sql, arguments) in statements {
-        let mut statement = d1.prepare(sql).map_err(D1Error::from)?;
-        if let Some(arguments) = arguments {
-            statement = statement
-                .bind(arguments.as_ref().iter().collect())
-                .map_err(|e| sqlx_core::Error::Encode(Box::new(D1Error::from(e))))?;
-        }
-        prepared.push(&statement);
-    }
+    let prepared = statements.iter().collect::<Array>();
 
     let raw_results = JsFuture::from(d1.batch(prepared).map_err(D1Error::from)?)
         .await
@@ -547,7 +561,7 @@ impl<'c> sqlx_core::executor::Executor<'c> for &'c mut Replay {
 
 /// Returns the error of a batch whose statements returned fewer results than
 /// there are statements.
-fn missing_result() -> sqlx_core::Error {
+pub(crate) fn missing_result() -> sqlx_core::Error {
     sqlx_core::Error::Protocol("D1 returned fewer results than the batch has statements".into())
 }
 

@@ -44,6 +44,7 @@ SQLx-D1 works around them by loading `sqlx-sqlite` **only in macro context** and
     - D1 emulator's location is fixed to `.wrangler/state/v3/d1/miniflare-D1DatabaseObject`
     - falling back to offline mode when it doesn't exist and `.sqlx` directory exists
 - Atomic batches of queries with `D1Connection::batch`, built on D1's `batch()` ( see the `batch` module )
+- Automatic batching of the `SELECT`s awaited at the same time with `Pipeline`
 
 ## Unsupported features
 

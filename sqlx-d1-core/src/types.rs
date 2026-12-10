@@ -150,6 +150,24 @@ impl<'q> Encode<'q, D1> for &'q [u8] {
     serialize!('q);
 }
 
+impl<const N: usize> Type<D1> for [u8; N] {
+    fn type_info() -> <D1 as sqlx_core::database::Database>::TypeInfo {
+        D1TypeInfo::blob()
+    }
+}
+
+impl<'q, const N: usize> Encode<'q, D1> for [u8; N] {
+    fn encode_by_ref(
+        &self,
+        buf: &mut <D1 as sqlx_core::database::Database>::ArgumentBuffer<'q>,
+    ) -> Result<IsNull, sqlx_core::error::BoxDynError> {
+        buf.push(D1Value::from(
+            serde_wasm_bindgen::to_value(self.as_slice()).map_err(D1Error::from_rust)?,
+        ));
+        Ok(IsNull::No)
+    }
+}
+
 serde_wasm_bindgen!(Vec<u8> where Vec<u8>);
 serde_wasm_bindgen!(Box<[u8]> where Vec<u8>);
 
